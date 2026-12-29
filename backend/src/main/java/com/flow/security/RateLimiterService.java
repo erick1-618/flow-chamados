@@ -19,15 +19,24 @@ public class RateLimiterService {
 
     private static final Logger log = LoggerFactory.getLogger(RateLimiterService.class);
 
+    private static final int MAX_ENTRIES = 10_000;
+
     // Configurações de Anti-Flooding para abertura de chamados
     private static final int MAX_TICKETS_PER_IP = 5;
     private static final Duration WINDOW_DURATION = Duration.ofMinutes(10);
     private static final Duration MIN_INTERVAL_PER_IP = Duration.ofSeconds(5);
     private static final int MAX_TICKETS_PER_EMAIL = 5;
 
-    // Histórico de timestamps por IP e por E-mail
+    // Configurações de Anti-Enumeração para consulta de chamados e envio de mensagens
+    private static final int MAX_TRACKS_PER_IP = 30;
+    private static final Duration TRACK_WINDOW = Duration.ofMinutes(1);
+    private static final int MAX_MESSAGES_PER_IP = 15;
+    private static final Duration MESSAGE_WINDOW = Duration.ofMinutes(10);
+
     private final Map<String, Deque<Instant>> ipHistory = new ConcurrentHashMap<>();
     private final Map<String, Deque<Instant>> emailHistory = new ConcurrentHashMap<>();
+    private final Map<String, Deque<Instant>> trackHistory = new ConcurrentHashMap<>();
+    private final Map<String, Deque<Instant>> messageHistory = new ConcurrentHashMap<>();
 
     /**
      * Valida e consome uma tentativa de criação de chamado.
@@ -38,6 +47,7 @@ public class RateLimiterService {
 
         // 1. Validação por IP
         if (clientIp != null && !clientIp.isBlank()) {
+            ensureCapacity(ipHistory, clientIp, now, WINDOW_DURATION);
             Deque<Instant> timestamps = ipHistory.computeIfAbsent(clientIp, k -> new ArrayDeque<>());
             pruneExpired(timestamps, now, WINDOW_DURATION);
 
@@ -66,6 +76,7 @@ public class RateLimiterService {
         // 2. Validação por E-mail
         if (email != null && !email.isBlank()) {
             String normalizedEmail = email.trim().toLowerCase();
+            ensureCapacity(emailHistory, normalizedEmail, now, WINDOW_DURATION);
             Deque<Instant> timestamps = emailHistory.computeIfAbsent(normalizedEmail, k -> new ArrayDeque<>());
             pruneExpired(timestamps, now, WINDOW_DURATION);
 
@@ -87,6 +98,55 @@ public class RateLimiterService {
         }
     }
 
+    public synchronized void checkTicketTrackingRateLimit(String clientIp) {
+        if (clientIp == null || clientIp.isBlank()) return;
+        Instant now = Instant.now();
+        ensureCapacity(trackHistory, clientIp, now, TRACK_WINDOW);
+        Deque<Instant> timestamps = trackHistory.computeIfAbsent(clientIp, k -> new ArrayDeque<>());
+        pruneExpired(timestamps, now, TRACK_WINDOW);
+
+        if (timestamps.size() >= MAX_TRACKS_PER_IP) {
+            log.warn("Rate limit excedido em /track para IP {}", clientIp);
+            throw new ResponseStatusException(
+                    HttpStatus.TOO_MANY_REQUESTS,
+                    "Muitas consultas realizadas em sequência. Aguarde um momento e tente novamente."
+            );
+        }
+        timestamps.addLast(now);
+    }
+
+    public synchronized void checkClientMessageRateLimit(String clientIp) {
+        if (clientIp == null || clientIp.isBlank()) return;
+        Instant now = Instant.now();
+        ensureCapacity(messageHistory, clientIp, now, MESSAGE_WINDOW);
+        Deque<Instant> timestamps = messageHistory.computeIfAbsent(clientIp, k -> new ArrayDeque<>());
+        pruneExpired(timestamps, now, MESSAGE_WINDOW);
+
+        if (timestamps.size() >= MAX_MESSAGES_PER_IP) {
+            log.warn("Rate limit excedido em envio de mensagens para IP {}", clientIp);
+            throw new ResponseStatusException(
+                    HttpStatus.TOO_MANY_REQUESTS,
+                    "Muitas mensagens enviadas recentemente. Aguarde alguns minutos antes de tentar novamente."
+            );
+        }
+        timestamps.addLast(now);
+    }
+
+    private void ensureCapacity(Map<String, Deque<Instant>> map, String key, Instant now, Duration window) {
+        if (map.size() >= MAX_ENTRIES && !map.containsKey(key)) {
+            map.entrySet().removeIf(entry -> {
+                pruneExpired(entry.getValue(), now, window);
+                return entry.getValue().isEmpty();
+            });
+            if (map.size() >= MAX_ENTRIES) {
+                throw new ResponseStatusException(
+                        HttpStatus.TOO_MANY_REQUESTS,
+                        "Serviço temporariamente sobrecarregado. Tente novamente em instantes."
+                );
+            }
+        }
+    }
+
     private void pruneExpired(Deque<Instant> deque, Instant now, Duration maxAge) {
         while (!deque.isEmpty()) {
             Instant oldest = deque.peekFirst();
@@ -104,12 +164,15 @@ public class RateLimiterService {
     @Scheduled(fixedRate = 600000) // a cada 10 minutos
     public synchronized void cleanupOldRecords() {
         Instant now = Instant.now();
-        ipHistory.entrySet().removeIf(entry -> {
-            pruneExpired(entry.getValue(), now, WINDOW_DURATION);
-            return entry.getValue().isEmpty();
-        });
-        emailHistory.entrySet().removeIf(entry -> {
-            pruneExpired(entry.getValue(), now, WINDOW_DURATION);
+        cleanupMap(ipHistory, now, WINDOW_DURATION);
+        cleanupMap(emailHistory, now, WINDOW_DURATION);
+        cleanupMap(trackHistory, now, TRACK_WINDOW);
+        cleanupMap(messageHistory, now, MESSAGE_WINDOW);
+    }
+
+    private void cleanupMap(Map<String, Deque<Instant>> map, Instant now, Duration window) {
+        map.entrySet().removeIf(entry -> {
+            pruneExpired(entry.getValue(), now, window);
             return entry.getValue().isEmpty();
         });
     }

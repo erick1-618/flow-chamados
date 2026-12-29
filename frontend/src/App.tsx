@@ -68,11 +68,16 @@ export function App() {
       setTrackProtocolo(cleanProto);
       setTrackEmail(cleanEmail);
       setActiveTab('acompanhar');
+      // Remove credenciais/PII da barra de endereços imediatamente
+      window.history.replaceState({}, document.title, window.location.pathname);
       api.trackTicket({ protocolo: cleanProto, email: cleanEmail })
         .then(setTicketAtual)
         .catch(() => {
           addToast('Não foi possível carregar o chamado pelo link informado.', 'error');
         });
+    } else if (protocoloParam) {
+      setTrackProtocolo(protocoloParam.trim().toUpperCase());
+      setActiveTab('acompanhar');
     } else if (tabParam === 'admin' || tabParam === 'acompanhar' || tabParam === 'abrir') {
       setActiveTab(tabParam);
     }

@@ -13,3 +13,12 @@ spring:
   mail:
     host: localhost
     port: 25
+
+trello:
+  enabled: false
+  api-secret: test-trello-webhook-secret
+
+app:
+  admin-api-key: test-only-admin-api-key-at-least-32-chars
+  cors:
+    allowed-origins: http://localhost:5173

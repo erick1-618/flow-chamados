@@ -14,24 +14,23 @@ public class CorsConfig implements WebMvcConfigurer {
 
     private static final Logger log = LoggerFactory.getLogger(CorsConfig.class);
 
-    @Value("${app.cors.allowed-origins:http://localhost:5173,https://*.vercel.app,https://*.erickborba.dev.br}")
+    @Value("${app.cors.allowed-origins:https://flow.erickborba.dev.br}")
     private String allowedOrigins;
 
     @Override
     public void addCorsMappings(CorsRegistry registry) {
-        String[] patterns = Arrays.stream(allowedOrigins.split(","))
+        String[] origins = Arrays.stream(allowedOrigins.split(","))
                 .map(String::trim)
                 .filter(s -> !s.isEmpty())
                 .toArray(String[]::new);
 
-        log.info("Configurando CORS com padrões de origem permitidos: {}", Arrays.toString(patterns));
+        log.info("Configurando CORS com origens permitidas: {}", Arrays.toString(origins));
 
         registry.addMapping("/**")
-                .allowedOriginPatterns(patterns)
-                .allowedMethods("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "HEAD")
-                .allowedHeaders("*")
-                .exposedHeaders("*")
-                .allowCredentials(true)
+                .allowedOrigins(origins)
+                .allowedMethods("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS")
+                .allowedHeaders("Content-Type", "X-Admin-Key", "Accept")
+                .allowCredentials(false)
                 .maxAge(3600);
     }
 }

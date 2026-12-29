@@ -14,6 +14,7 @@ public class CreateTicketRequest {
 
     @NotBlank(message = "O e-mail é obrigatório")
     @Email(message = "Informe um e-mail válido")
+    @Size(max = 150, message = "O e-mail deve ter no máximo 150 caracteres")
     private String email;
 
     @NotBlank(message = "O título é obrigatório")
@@ -21,7 +22,7 @@ public class CreateTicketRequest {
     private String titulo;
 
     @NotBlank(message = "A descrição é obrigatória")
-    @Size(min = 10, message = "A descrição deve ter pelo menos 10 caracteres")
+    @Size(min = 10, max = 5000, message = "A descrição deve ter entre 10 e 5000 caracteres")
     private String descricao;
 
     @Size(max = 50, message = "A tag deve ter no máximo 50 caracteres")

@@ -19,8 +19,12 @@ import org.springframework.web.server.ResponseStatusException;
 
 import com.flow.security.AdminBruteForceService;
 import com.flow.security.ClientIpResolver;
+import jakarta.annotation.PostConstruct;
 import jakarta.servlet.http.HttpServletRequest;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
@@ -35,8 +39,10 @@ public class TicketAdminController {
     private final AdminBruteForceService adminBruteForceService;
     private final HttpServletRequest request;
 
-    @Value("${app.admin-api-key:flow-admin-secret-2026}")
+    @Value("${app.admin-api-key:}")
     private String expectedAdminKey;
+
+    private byte[] expectedAdminKeyHash;
 
     public TicketAdminController(
             TicketService ticketService,
@@ -50,14 +56,34 @@ public class TicketAdminController {
         this.request = request;
     }
 
+    @PostConstruct
+    public void validateAdminKeyConfig() {
+        if (expectedAdminKey == null || expectedAdminKey.isBlank()) {
+            throw new IllegalStateException("ADMIN_API_KEY deve estar configurada no ambiente.");
+        }
+        this.expectedAdminKeyHash = sha256(expectedAdminKey);
+    }
+
     private void checkAdminAuth(String providedKey) {
         String clientIp = ClientIpResolver.getClientIp(request);
         adminBruteForceService.checkIpBlocked(clientIp);
 
-        if (providedKey == null || !providedKey.equals(expectedAdminKey)) {
+        boolean matches = providedKey != null
+                && !providedKey.isBlank()
+                && MessageDigest.isEqual(sha256(providedKey), expectedAdminKeyHash);
+
+        if (!matches) {
             adminBruteForceService.recordFailedAttempt(clientIp);
         } else {
             adminBruteForceService.recordSuccessfulAttempt(clientIp);
+        }
+    }
+
+    private static byte[] sha256(String value) {
+        try {
+            return MessageDigest.getInstance("SHA-256").digest(value.getBytes(StandardCharsets.UTF_8));
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException("SHA-256 indisponível", e);
         }
     }
 

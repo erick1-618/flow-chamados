@@ -5,6 +5,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.*;
+import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.util.MultiValueMap;
@@ -53,10 +54,23 @@ public class TrelloService {
     @Value("${trello.lists.finalizado:list_id_finalizado}")
     private String listFinalizadoId;
 
-    @Value("${trello.lists.excluido:6ab952308e7442f8e2e36533}")
+    @Value("${trello.lists.excluido:}")
     private String listExcluidoId;
 
-    private final RestTemplate restTemplate = new RestTemplate();
+    private final RestTemplate restTemplate;
+
+    public TrelloService() {
+        SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
+        factory.setConnectTimeout(5_000);
+        factory.setReadTimeout(10_000);
+        this.restTemplate = new RestTemplate(factory);
+    }
+
+    private String sanitizeError(Exception ex) {
+        if (ex == null || ex.getMessage() == null) return "erro desconhecido";
+        return ex.getMessage()
+                .replaceAll("(key|token)=[^&\\s\"']+", "$1=[REDACTED]");
+    }
 
     public TrelloCardResult createCard(
             String protocolo,
@@ -175,7 +189,7 @@ public class TrelloService {
                 return new TrelloCardResult(cardId, listCriadoId, cardUrl);
             }
         } catch (Exception ex) {
-            log.error("Erro ao criar card no Trello: {}", ex.getMessage());
+            log.error("Erro ao criar card no Trello: {}", sanitizeError(ex));
         }
 
         String fallbackId = "trello_card_" + protocolo;
@@ -197,7 +211,7 @@ public class TrelloService {
             restTemplate.postForEntity(url, request, Map.class);
             log.info("Label [{}] ({}) vinculada ao card {}", labelName, color, cardId);
         } catch (Exception ex) {
-            log.warn("Não foi possível anexar etiqueta [{}] ({}) no Trello: {}", labelName, color, ex.getMessage());
+            log.warn("Não foi possível anexar etiqueta [{}] ({}) no Trello: {}", labelName, color, sanitizeError(ex));
         }
     }
 
@@ -216,7 +230,7 @@ public class TrelloService {
             restTemplate.postForEntity(url, request, Map.class);
             log.info("Link de atendimento admin anexado ao card {}", cardId);
         } catch (Exception ex) {
-            log.warn("Não foi possível anexar link do Admin ao card {}: {}", cardId, ex.getMessage());
+            log.warn("Não foi possível anexar link do Admin ao card {}: {}", cardId, sanitizeError(ex));
         }
     }
 
@@ -273,7 +287,7 @@ public class TrelloService {
                         resolvedModelId = (String) boardInfo.get("id");
                     }
                 } catch (Exception e) {
-                    log.warn("Nao foi possivel resolver idModel a partir do boardId {}, usando valor direto: {}", boardId, e.getMessage());
+                    log.warn("Nao foi possivel resolver idModel a partir do boardId {}, usando valor direto: {}", boardId, sanitizeError(e));
                 }
             }
 
@@ -291,7 +305,7 @@ public class TrelloService {
             ResponseEntity<Map> response = restTemplate.postForEntity(url, request, Map.class);
             return response.getStatusCode().is2xxSuccessful();
         } catch (Exception ex) {
-            log.error("Erro ao configurar webhook no Trello: {}", ex.getMessage());
+            log.error("Erro ao configurar webhook no Trello: {}", sanitizeError(ex));
             return false;
         }
     }
@@ -309,7 +323,7 @@ public class TrelloService {
             HttpEntity<MultiValueMap<String, String>> request = new HttpEntity<>(body, headers);
             restTemplate.postForEntity(url, request, Map.class);
         } catch (Exception ex) {
-            log.warn("Falha ao sincronizar comentário para o card {}: {}", cardId, ex.getMessage());
+            log.warn("Falha ao sincronizar comentário para o card {}: {}", cardId, sanitizeError(ex));
         }
     }
 
@@ -327,17 +341,17 @@ public class TrelloService {
     }
 
     public boolean isExcluidoList(String listId) {
-        return listId != null && listId.equals(listExcluidoId);
+        return listId != null && !listId.isBlank() && listExcluidoId != null && !listExcluidoId.isBlank() && listId.equals(listExcluidoId);
     }
 
     public void moveCardToList(String cardId, String targetListId) {
-        if (!isConfigured() || cardId == null || cardId.startsWith("mock_") || targetListId == null) return;
+        if (!isConfigured() || cardId == null || cardId.startsWith("mock_") || targetListId == null || targetListId.isBlank()) return;
         try {
             String url = String.format("%s/cards/%s?key=%s&token=%s&idList=%s", TRELLO_API_BASE, cardId, apiKey, token, targetListId);
             restTemplate.put(url, null);
             log.info("Card {} movido com sucesso para a lista {}", cardId, targetListId);
         } catch (Exception ex) {
-            log.warn("Falha ao mover card {} para lista {}: {}", cardId, targetListId, ex.getMessage());
+            log.warn("Falha ao mover card {} para lista {}: {}", cardId, targetListId, sanitizeError(ex));
         }
     }
 

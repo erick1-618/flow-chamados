@@ -18,13 +18,13 @@ class AdminBruteForceServiceTest {
     }
 
     @Test
-    @DisplayName("Deve permitir tentativas iniciais informando tentativas restantes com 401")
-    void testFailedAttemptDecrementsRemaining() {
+    @DisplayName("Deve retornar 401 genérico sem vazar contagem de tentativas restantes")
+    void testFailedAttemptReturnsGeneric401() {
         ResponseStatusException ex = assertThrows(ResponseStatusException.class, () ->
                 bruteForceService.recordFailedAttempt("10.0.0.1")
         );
         assertEquals(HttpStatus.UNAUTHORIZED, ex.getStatusCode());
-        assertTrue(ex.getReason().contains("Tentativas restantes antes do bloqueio: 4"));
+        assertEquals("Chave de acesso administrativo inválida.", ex.getReason());
     }
 
     @Test
@@ -41,29 +41,30 @@ class AdminBruteForceServiceTest {
                 bruteForceService.recordFailedAttempt(ip)
         );
         assertEquals(HttpStatus.TOO_MANY_REQUESTS, ex5.getStatusCode());
-        assertTrue(ex5.getReason().contains("bloqueado temporariamente por 15 minutos"));
+        assertTrue(ex5.getReason().contains("15 minutos"));
 
         // Próxima chamada é rejeitada pelo checkIpBlocked
         ResponseStatusException exBlocked = assertThrows(ResponseStatusException.class, () ->
                 bruteForceService.checkIpBlocked(ip)
         );
         assertEquals(HttpStatus.TOO_MANY_REQUESTS, exBlocked.getStatusCode());
-        assertTrue(exBlocked.getReason().contains("bloqueado temporariamente por suspeita de força bruta"));
+        assertTrue(exBlocked.getReason().contains("bloqueado temporariamente"));
     }
 
     @Test
     @DisplayName("Deve resetar tentativas falhas após sucesso de autenticação")
     void testResetsAttemptsOnSuccess() {
         String ip = "10.0.0.3";
-        assertThrows(ResponseStatusException.class, () -> bruteForceService.recordFailedAttempt(ip));
-        assertThrows(ResponseStatusException.class, () -> bruteForceService.recordFailedAttempt(ip));
+        for (int i = 0; i < 4; i++) {
+            assertThrows(ResponseStatusException.class, () -> bruteForceService.recordFailedAttempt(ip));
+        }
 
         bruteForceService.recordSuccessfulAttempt(ip);
 
-        // Nova tentativa falha deve contar como primeira (restantes: 4)
+        // Após reset, a próxima falha não deve bloquear (401, não 429)
         ResponseStatusException ex = assertThrows(ResponseStatusException.class, () ->
                 bruteForceService.recordFailedAttempt(ip)
         );
-        assertTrue(ex.getReason().contains("Tentativas restantes antes do bloqueio: 4"));
+        assertEquals(HttpStatus.UNAUTHORIZED, ex.getStatusCode());
     }
 }

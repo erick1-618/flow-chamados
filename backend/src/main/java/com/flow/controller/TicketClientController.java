@@ -33,20 +33,30 @@ public class TicketClientController {
         rateLimiterService.checkTicketCreationRateLimit(clientIp, request.getEmail());
 
         Ticket ticket = ticketService.createTicket(request);
-        return ResponseEntity.status(HttpStatus.CREATED).body(new TicketResponse(ticket));
+        return ResponseEntity.status(HttpStatus.CREATED).body(TicketResponse.forClient(ticket));
     }
 
     @PostMapping("/track")
-    public ResponseEntity<TicketResponse> trackTicket(@Valid @RequestBody TrackTicketRequest request) {
+    public ResponseEntity<TicketResponse> trackTicket(
+            @Valid @RequestBody TrackTicketRequest request,
+            HttpServletRequest httpRequest
+    ) {
+        String clientIp = ClientIpResolver.getClientIp(httpRequest);
+        rateLimiterService.checkTicketTrackingRateLimit(clientIp);
+
         Ticket ticket = ticketService.trackTicket(request.getProtocolo(), request.getEmail());
-        return ResponseEntity.ok(new TicketResponse(ticket));
+        return ResponseEntity.ok(TicketResponse.forClient(ticket));
     }
 
     @PostMapping("/{protocolo}/messages")
     public ResponseEntity<MessageResponse> addClientMessage(
             @PathVariable String protocolo,
-            @Valid @RequestBody CreateMessageRequest request
+            @Valid @RequestBody CreateMessageRequest request,
+            HttpServletRequest httpRequest
     ) {
+        String clientIp = ClientIpResolver.getClientIp(httpRequest);
+        rateLimiterService.checkClientMessageRateLimit(clientIp);
+
         Message message = ticketService.addClientMessage(protocolo, request);
         return ResponseEntity.status(HttpStatus.CREATED).body(new MessageResponse(message));
     }

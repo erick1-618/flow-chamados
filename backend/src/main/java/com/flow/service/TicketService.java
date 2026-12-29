@@ -16,6 +16,7 @@ import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.security.SecureRandom;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
@@ -30,7 +31,10 @@ import java.util.regex.Pattern;
 public class TicketService {
 
     private static final Logger log = LoggerFactory.getLogger(TicketService.class);
-    private static final Pattern PROTOCOL_PATTERN = Pattern.compile("\\[(FLOW-\\d+)\\]");
+    private static final Pattern PROTOCOL_PATTERN = Pattern.compile("\\[(FLOW-[A-Z0-9]+)\\]");
+    private static final String PROTOCOL_ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
+    private static final int PROTOCOL_RANDOM_LENGTH = 8;
+    private static final SecureRandom SECURE_RANDOM = new SecureRandom();
 
     private final TicketRepository ticketRepository;
     private final MessageRepository messageRepository;
@@ -105,12 +109,15 @@ public class TicketService {
 
     @Transactional
     public Message addClientMessage(String protocolo, CreateMessageRequest request) {
-        Ticket ticket = ticketRepository.findByProtocolo(protocolo.trim())
-                .orElseThrow(() -> new NoSuchElementException("Chamado não encontrado: " + protocolo));
-
-        if (request.getEmail() != null && !ticket.getSolicitanteEmail().equalsIgnoreCase(request.getEmail().trim())) {
-            throw new IllegalArgumentException("E-mail informado não corresponde ao solicitante deste chamado.");
+        if (protocolo == null || protocolo.isBlank() || request.getEmail() == null || request.getEmail().isBlank()) {
+            throw new NoSuchElementException("Chamado não encontrado para o protocolo e e-mail informados.");
         }
+
+        Ticket ticket = ticketRepository.findByProtocoloAndSolicitanteEmailIgnoreCase(
+                        protocolo.trim(),
+                        request.getEmail().trim().toLowerCase()
+                )
+                .orElseThrow(() -> new NoSuchElementException("Chamado não encontrado para o protocolo e e-mail informados."));
 
         Message message = new Message(ticket, MessageAuthor.CLIENTE, request.getConteudo().trim());
         Message saved = messageRepository.save(message);
@@ -229,12 +236,20 @@ public class TicketService {
                 predicates.add(cb.lessThanOrEqualTo(root.get("createdAt"), dataFim));
             }
             if (search != null && !search.isBlank()) {
-                String pattern = "%" + search.trim().toLowerCase() + "%";
+                String sanitized = search.trim().toLowerCase();
+                if (sanitized.length() > 100) {
+                    sanitized = sanitized.substring(0, 100);
+                }
+                sanitized = sanitized
+                        .replace("\\", "\\\\")
+                        .replace("%", "\\%")
+                        .replace("_", "\\_");
+                String pattern = "%" + sanitized + "%";
                 predicates.add(cb.or(
-                        cb.like(cb.lower(root.get("titulo")), pattern),
-                        cb.like(cb.lower(root.get("protocolo")), pattern),
-                        cb.like(cb.lower(root.get("solicitanteNome")), pattern),
-                        cb.like(cb.lower(root.get("solicitanteEmail")), pattern)
+                        cb.like(cb.lower(root.get("titulo")), pattern, '\\'),
+                        cb.like(cb.lower(root.get("protocolo")), pattern, '\\'),
+                        cb.like(cb.lower(root.get("solicitanteNome")), pattern, '\\'),
+                        cb.like(cb.lower(root.get("solicitanteEmail")), pattern, '\\')
                 ));
             }
             return cb.and(predicates.toArray(new Predicate[0]));
@@ -283,9 +298,17 @@ public class TicketService {
         return false;
     }
 
-    private synchronized String generateProtocol() {
-        Long maxId = ticketRepository.getMaxId();
-        long nextNum = (maxId != null ? maxId : 0) + 1042;
-        return "FLOW-" + nextNum;
+    private String generateProtocol() {
+        for (int attempt = 0; attempt < 10; attempt++) {
+            StringBuilder sb = new StringBuilder("FLOW-");
+            for (int i = 0; i < PROTOCOL_RANDOM_LENGTH; i++) {
+                sb.append(PROTOCOL_ALPHABET.charAt(SECURE_RANDOM.nextInt(PROTOCOL_ALPHABET.length())));
+            }
+            String candidate = sb.toString();
+            if (ticketRepository.findByProtocolo(candidate).isEmpty()) {
+                return candidate;
+            }
+        }
+        throw new IllegalStateException("Não foi possível gerar um protocolo único.");
     }
 }

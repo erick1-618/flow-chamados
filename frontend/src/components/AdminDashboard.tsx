@@ -570,7 +570,7 @@ export const AdminDashboard = ({
                         >
                           Detalhes
                         </button>
-                        {t.trelloCardUrl && (
+                        {t.trelloCardUrl && t.trelloCardUrl.startsWith('https://trello.com/') && (
                           <a
                             href={t.trelloCardUrl}
                             target="_blank"
@@ -612,7 +612,7 @@ export const AdminDashboard = ({
                   <StatusBadge status={selectedTicket.status} />
                   {selectedTicket.tag && <TagBadge tag={selectedTicket.tag} size="sm" />}
                   {selectedTicket.complexidade && <ComplexityBadge complexidade={selectedTicket.complexidade} size="sm" />}
-                  {selectedTicket.trelloCardUrl && (
+                  {selectedTicket.trelloCardUrl && selectedTicket.trelloCardUrl.startsWith('https://trello.com/') && (
                     <a
                       href={selectedTicket.trelloCardUrl}
                       target="_blank"

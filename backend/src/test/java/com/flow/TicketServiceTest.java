@@ -48,10 +48,10 @@ class TicketServiceTest {
     }
 
     @Test
-    @DisplayName("Deve criar chamado com protocolo legível e sincronizar com o Trello")
+    @DisplayName("Deve criar chamado com protocolo não-previsível e sincronizar com o Trello")
     void testCreateTicket() {
-        when(ticketRepository.getMaxId()).thenReturn(10L);
-        when(trelloService.createCard(anyString(), anyString(), anyString(), anyString(), anyString()))
+        when(ticketRepository.findByProtocolo(anyString())).thenReturn(Optional.empty());
+        when(trelloService.createCard(anyString(), anyString(), anyString(), anyString(), anyString(), any(), any(), any()))
                 .thenReturn(new TrelloCardResult("card123", "listCriado", "https://trello.com/c/card123"));
         when(ticketRepository.save(any(Ticket.class))).thenAnswer(i -> i.getArgument(0));
 
@@ -65,7 +65,7 @@ class TicketServiceTest {
         Ticket created = ticketService.createTicket(request);
 
         assertNotNull(created);
-        assertEquals("FLOW-1052", created.getProtocolo());
+        assertTrue(created.getProtocolo().matches("^FLOW-[A-Z0-9]{8}$"));
         assertEquals("Problema no login", created.getTitulo());
         assertEquals(TicketStatus.CRIADO, created.getStatus());
         assertEquals("card123", created.getTrelloCardId());
@@ -125,12 +125,13 @@ class TicketServiceTest {
     }
 
     @Test
-    @DisplayName("Deve adicionar mensagem do cliente e notificar o Trello com comentário")
+    @DisplayName("Deve adicionar mensagem do cliente somente quando protocolo e e-mail conferem")
     void testAddClientMessage() {
         Ticket ticket = new Ticket("FLOW-1042", "Teste", "Desc", "Nome", "cliente@empresa.com");
         ticket.setTrelloCardId("card_xyz");
 
-        when(ticketRepository.findByProtocolo("FLOW-1042")).thenReturn(Optional.of(ticket));
+        when(ticketRepository.findByProtocoloAndSolicitanteEmailIgnoreCase("FLOW-1042", "cliente@empresa.com"))
+                .thenReturn(Optional.of(ticket));
         when(messageRepository.save(any(Message.class))).thenAnswer(i -> i.getArgument(0));
 
         CreateMessageRequest request = new CreateMessageRequest("cliente@empresa.com", "Anexei os logs");
@@ -139,5 +140,15 @@ class TicketServiceTest {
         assertNotNull(msg);
         assertEquals(MessageAuthor.CLIENTE, msg.getAutor());
         assertEquals("Anexei os logs", msg.getConteudo());
+    }
+
+    @Test
+    @DisplayName("Deve bloquear mensagem do cliente sem e-mail (prevencao de IDOR)")
+    void testAddClientMessageRejectsNullEmail() {
+        CreateMessageRequest request = new CreateMessageRequest(null, "Tentativa sem e-mail");
+        assertThrows(java.util.NoSuchElementException.class, () ->
+                ticketService.addClientMessage("FLOW-1042", request)
+        );
+        verify(messageRepository, never()).save(any());
     }
 }

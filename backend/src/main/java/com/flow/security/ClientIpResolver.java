@@ -11,35 +11,50 @@ public class ClientIpResolver {
             return "0.0.0.0";
         }
 
-        // 1. Cloudflare header
-        String cfIp = request.getHeader("CF-Connecting-IP");
-        if (cfIp != null && !cfIp.isBlank() && !"unknown".equalsIgnoreCase(cfIp)) {
-            return cfIp.trim();
+        String remoteAddr = request.getRemoteAddr();
+        String safeRemote = (remoteAddr != null && !remoteAddr.isBlank()) ? remoteAddr.trim() : "0.0.0.0";
+
+        // Só confia em cabeçalhos de proxy quando a conexão direta vem de um proxy reverso confiável (loopback/Docker)
+        if (!isTrustedProxy(safeRemote)) {
+            return safeRemote;
         }
 
-        // 2. Standard X-Forwarded-For (pega o primeiro IP da cadeia de proxies)
+        // 1. X-Real-IP definido pelo Nginx ($remote_addr)
+        String xRealIp = request.getHeader("X-Real-IP");
+        if (xRealIp != null && !xRealIp.isBlank() && !"unknown".equalsIgnoreCase(xRealIp)) {
+            return sanitizeIp(xRealIp);
+        }
+
+        // 2. X-Forwarded-For: percorre da direita para a esquerda e seleciona o IP não-confiável mais recente
         String xForwardedFor = request.getHeader("X-Forwarded-For");
         if (xForwardedFor != null && !xForwardedFor.isBlank() && !"unknown".equalsIgnoreCase(xForwardedFor)) {
             String[] ips = xForwardedFor.split(",");
-            if (ips.length > 0 && !ips[0].isBlank()) {
-                String ip = ips[0].trim();
-                // Remove porta se houver (ex: 1.2.3.4:5678)
-                int colonIdx = ip.indexOf(':');
-                if (colonIdx > 0 && !ip.contains("::")) { // não remove dois-pontos se for IPv6
-                    ip = ip.substring(0, colonIdx);
+            for (int i = ips.length - 1; i >= 0; i--) {
+                String candidate = sanitizeIp(ips[i]);
+                if (!candidate.isEmpty() && !isTrustedProxy(candidate)) {
+                    return candidate;
                 }
-                return ip;
             }
         }
 
-        // 3. X-Real-IP (Nginx)
-        String xRealIp = request.getHeader("X-Real-IP");
-        if (xRealIp != null && !xRealIp.isBlank() && !"unknown".equalsIgnoreCase(xRealIp)) {
-            return xRealIp.trim();
-        }
+        return safeRemote;
+    }
 
-        // 4. Fallback para remote address direto
-        String remoteAddr = request.getRemoteAddr();
-        return (remoteAddr != null && !remoteAddr.isBlank()) ? remoteAddr.trim() : "0.0.0.0";
+    private static String sanitizeIp(String rawIp) {
+        String ip = rawIp.trim();
+        int colonIdx = ip.indexOf(':');
+        if (colonIdx > 0 && !ip.contains("::")) {
+            ip = ip.substring(0, colonIdx);
+        }
+        return ip;
+    }
+
+    private static boolean isTrustedProxy(String ip) {
+        return "127.0.0.1".equals(ip)
+                || "::1".equals(ip)
+                || "0:0:0:0:0:0:0:1".equals(ip)
+                || ip.startsWith("172.")
+                || ip.startsWith("10.")
+                || ip.startsWith("192.168.");
     }
 }

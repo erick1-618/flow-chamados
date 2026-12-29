@@ -9,7 +9,9 @@ services:
     environment:
       POSTGRES_DB: ${DB_NAME:-flow_db}
       POSTGRES_USER: ${DB_USER:-postgres}
-      POSTGRES_PASSWORD: ${DB_PASSWORD:-postgres}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD must be set}
+    security_opt:
+      - no-new-privileges:true
     volumes:
       - postgres_data:/var/lib/postgresql/data
     ports:
@@ -37,10 +39,11 @@ services:
       DB_PORT: 5432
       DB_NAME: ${DB_NAME:-flow_db}
       DB_USER: ${DB_USER:-postgres}
-      DB_PASSWORD: ${DB_PASSWORD:-postgres}
+      DB_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD must be set}
       
       TRELLO_ENABLED: ${TRELLO_ENABLED:-true}
       TRELLO_API_KEY: ${TRELLO_API_KEY}
+      TRELLO_API_SECRET: ${TRELLO_API_SECRET}
       TRELLO_TOKEN: ${TRELLO_TOKEN}
       TRELLO_BOARD_ID: ${TRELLO_BOARD_ID}
       TRELLO_WEBHOOK_URL: ${TRELLO_WEBHOOK_URL}
@@ -48,17 +51,20 @@ services:
       TRELLO_LIST_EM_ANDAMENTO: ${TRELLO_LIST_EM_ANDAMENTO}
       TRELLO_LIST_AGUARDANDO_ACAO: ${TRELLO_LIST_AGUARDANDO_ACAO}
       TRELLO_LIST_FINALIZADO: ${TRELLO_LIST_FINALIZADO}
-      TRELLO_LIST_EXCLUIDO: ${TRELLO_LIST_EXCLUIDO:-6ab952308e7442f8e2e36533}
+      TRELLO_LIST_EXCLUIDO: ${TRELLO_LIST_EXCLUIDO}
       
-      ADMIN_API_KEY: ${ADMIN_API_KEY:-flow-admin-secret-2026}
+      ADMIN_API_KEY: ${ADMIN_API_KEY:?ADMIN_API_KEY must be set}
       FRONTEND_URL: ${FRONTEND_URL:-https://flow.erickborba.dev.br}
-      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:5173,https://*.vercel.app,https://flow.erickborba.dev.br}
+      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-https://flow.erickborba.dev.br}
       
       MAIL_HOST: ${MAIL_HOST:-smtp.resend.com}
       MAIL_PORT: ${MAIL_PORT:-587}
       MAIL_USERNAME: ${MAIL_USERNAME:-resend}
       MAIL_PASSWORD: ${MAIL_PASSWORD}
       MAIL_FROM: ${MAIL_FROM:-Flow Chamados <nao-responda@erickborba.dev.br>}
+
+    security_opt:
+      - no-new-privileges:true
 
     ports:
       - "127.0.0.1:8080:8080"

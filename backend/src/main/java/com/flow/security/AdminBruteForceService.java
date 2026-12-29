@@ -20,6 +20,7 @@ public class AdminBruteForceService {
     private static final Logger log = LoggerFactory.getLogger(AdminBruteForceService.class);
 
     private static final int MAX_FAILED_ATTEMPTS = 5;
+    private static final int MAX_TRACKED_IPS = 10_000;
     private static final Duration ATTEMPT_WINDOW = Duration.ofMinutes(10);
     private static final Duration LOCK_DURATION = Duration.ofMinutes(15);
 
@@ -62,6 +63,9 @@ public class AdminBruteForceService {
         }
 
         Instant now = Instant.now();
+        if (failedAttempts.size() >= MAX_TRACKED_IPS && !failedAttempts.containsKey(clientIp)) {
+            cleanupOldRecords();
+        }
         Deque<Instant> attempts = failedAttempts.computeIfAbsent(clientIp, k -> new ArrayDeque<>());
         pruneExpired(attempts, now, ATTEMPT_WINDOW);
         attempts.addLast(now);
@@ -69,6 +73,9 @@ public class AdminBruteForceService {
         int currentFailures = attempts.size();
 
         if (currentFailures >= MAX_FAILED_ATTEMPTS) {
+            if (blockedIps.size() >= MAX_TRACKED_IPS) {
+                cleanupOldRecords();
+            }
             Instant blockExpiry = now.plus(LOCK_DURATION);
             blockedIps.put(clientIp, blockExpiry);
             failedAttempts.remove(clientIp);
@@ -81,11 +88,10 @@ public class AdminBruteForceService {
                     "Múltiplas tentativas inválidas detectadas. Tente novamente em " + LOCK_DURATION.toMinutes() + " minutos."
             );
         } else {
-            int remaining = MAX_FAILED_ATTEMPTS - currentFailures;
-            log.warn("Tentativa inválida de autenticação admin vinda do IP {}. Tentativas restantes: {}", clientIp, remaining);
+            log.warn("Tentativa inválida de autenticação admin vinda do IP {}. Falhas na janela: {}", clientIp, currentFailures);
             throw new ResponseStatusException(
                     HttpStatus.UNAUTHORIZED,
-                    "Chave de acesso administrativo inválida. Tentativas restantes antes do bloqueio: " + remaining
+                    "Chave de acesso administrativo inválida."
             );
         }
     }

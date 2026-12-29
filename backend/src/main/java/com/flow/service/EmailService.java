@@ -60,8 +60,6 @@ public class EmailService {
                     .append(baseFrontend)
                     .append("/?tab=acompanhar&protocolo=")
                     .append(URLEncoder.encode(ticket.getProtocolo(), StandardCharsets.UTF_8))
-                    .append("&email=")
-                    .append(URLEncoder.encode(ticket.getSolicitanteEmail().trim().toLowerCase(), StandardCharsets.UTF_8))
                     .toString();
 
             String statusTitle;

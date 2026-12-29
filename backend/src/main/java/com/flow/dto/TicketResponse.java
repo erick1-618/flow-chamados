@@ -55,6 +55,17 @@ public class TicketResponse {
         }
     }
 
+    /**
+     * Cria uma resposta segura para clientes públicos, omitindo metadados internos do Trello.
+     */
+    public static TicketResponse forClient(Ticket ticket) {
+        TicketResponse resp = new TicketResponse(ticket);
+        resp.setTrelloCardId(null);
+        resp.setTrelloListId(null);
+        resp.setTrelloCardUrl(null);
+        return resp;
+    }
+
 
 
     public Long getId() {
